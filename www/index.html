@@ -1,63 +1,166 @@
-async function mineLoop() {
-  while (mining) {
-    try {
-      const minerAddr = wallets[activeIndex].addr;
-      const res = await fetch(API + "/mining/work");
-      const work = await res.json();
-      let nonce = Math.floor(Math.random() * 1000000);
-      const batch = parseInt(document.getElementById("batchSize").value);
-      let found = false;
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>MBC Wallet</title>
+<style>
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { margin: 0; padding: 12px; background: #0d1117; color: #e6edf3; }
+  .card { background: #161b22; border: 1px solid #30363d; border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .top-row { display: flex; justify-content: space-between; align-items: center; }
+  .addr-box { display: flex; align-items: center; gap: 8px; font-weight: bold; font-size: 14px; color: #e6edf3; max-width: 82%; word-break: break-all; }
+  .copy-btn { background: none; border: none; color: #8b949e; font-size: 18px; cursor: pointer; padding: 2px 6px; width: auto; margin: 0; }
+  .lang-btn { background: #1f2937; border: 1px solid #374151; border-radius: 50%; width: 36px; height: 36px; font-size: 18px; cursor: pointer; display: flex; align-items: center; justify-content: center; margin: 0; padding: 0; }
+  .total-bal { font-size: 30px; font-weight: bold; color: #2ea043; margin: 8px 0 4px 0; }
+  .sub-stat { font-size: 13px; color: #8b949e; }
+  .btn-main { width: 100%; padding: 13px; border: none; border-radius: 10px; font-size: 15px; font-weight: bold; cursor: pointer; background: #1d63dc; color: #fff; margin-top: 10px; }
+  .btn-green { width: 100%; padding: 13px; border: none; border-radius: 10px; font-size: 15px; font-weight: bold; cursor: pointer; background: #238636; color: #fff; margin-top: 8px; }
+  .btn-red { width: 100%; padding: 13px; border: none; border-radius: 10px; font-size: 15px; font-weight: bold; cursor: pointer; background: #da3633; color: #fff; margin-top: 8px; }
+  .btn-dark { width: 100%; padding: 11px; border: 1px solid #30363d; border-radius: 10px; font-size: 14px; font-weight: bold; cursor: pointer; background: #21262d; color: #c9d1d9; margin-top: 8px; }
+  input, select { width: 100%; padding: 12px; margin-top: 8px; border-radius: 10px; border: 1px solid #30363d; background: #0d1117; color: #fff; font-size: 14px; }
+  .nav-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+  .nav-btn { background: #1d63dc; color: #fff; border: none; border-radius: 10px; padding: 10px 4px; font-size: 12px; font-weight: bold; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 0; }
+  .nav-btn.active { background: #2ea043; }
+  .tx-item { background: #0d1117; border: 1px solid #21262d; border-radius: 8px; padding: 10px; margin-top: 8px; font-size: 12px; word-break: break-all; }
+  .screen { display: none; }
+  .screen.active { display: block; }
+  .lock-box { display: flex; align-items: center; justify-content: space-between; background: #0d1117; padding: 12px; border-radius: 10px; border: 1px solid #30363d; margin-top: 8px; }
+  .lock-icon { font-size: 26px; cursor: pointer; background: none; border: none; width: auto; margin: 0; padding: 4px 10px; }
+  .pin-overlay { position: fixed; inset: 0; background: #0d1117; z-index: 999; display: none; flex-direction: column; align-items: center; justify-content: center; padding: 24px; }
+  .utxo-row { display: flex; justify-content: space-between; padding: 8px; background: #0d1117; border-radius: 8px; margin-top: 6px; font-size: 13px; border: 1px solid #21262d; }
+</style>
+</head>
+<body>
 
-      while (mining && !found) {
-        for (let i = 0; i < batch; i++) {
-          const h = await sha256("" + work.index + work.prev_hash + minerAddr + nonce);
-          hashes++;
-          if (h.startsWith(work.difficulty_prefix)) {
-            await fetch(API + "/mining/submit", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ miner: minerAddr, nonce: nonce })
-            });
-            found = true;
-            refreshAll();
-            break;
-          }
-          nonce++;
-        }
-        await new Promise(r => setTimeout(r, 10));
-      }
-    } catch (e) {
-      await new Promise(r => setTimeout(r, 2000));
-    }
-  }
-}
+<div class="pin-overlay" id="pinScreen">
+  <h2 style="color:#58a6ff;">MBC Wallet PIN</h2>
+  <p style="color:#8b949e;font-size:13px;">Введите 4-значный PIN-код</p>
+  <input type="password" id="pinInput" maxlength="4" inputmode="numeric" placeholder="••••" style="text-align:center;font-size:24px;letter-spacing:8px;max-width:200px;">
+  <button class="btn-main" style="max-width:200px;" onclick="checkPin()">Войти</button>
+</div>
 
-function toggleMining() {
-  mining = !mining;
-  const btn = document.getElementById("mineBtn");
-  if (mining) {
-    btn.innerText = "Остановить соло-майнинг";
-    btn.className = "btn-red";
-    mineLoop();
-  } else {
-    btn.innerText = "Начать соло-майнинг";
-    btn.className = "btn-green";
-    document.getElementById("minerStat").innerText = "Статус: остановлен | Скорость: 0 H/s";
-  }
-}
+<div class="card">
+  <div class="top-row">
+    <div style="font-size:12px;color:#8b949e;">Address:</div>
+    <button class="lang-btn" onclick="cycleLang()">🌐</button>
+  </div>
+  <div class="top-row" style="margin-top:4px;">
+    <div class="addr-box">
+      <span id="displayAddr">Загрузка...</span>
+      <button class="copy-btn" onclick="copyCurrentAddr()">📋</button>
+    </div>
+  </div>
+  <div class="total-bal" id="totalBalance">0.0000 MBC</div>
+  <div class="sub-stat" id="subSummary">На этом адресе: 0.0000 MBC | MN: 0 | Stake: 0</div>
+</div>
 
-setInterval(() => {
-  if (mining) {
-    document.getElementById("minerStat").innerText = "Статус: майнит... | Скорость: " + hashes + " H/s";
-    hashes = 0;
-  }
-}, 1000);
+<div class="nav-grid">
+  <button class="nav-btn active" id="navHome" onclick="showScreen('home')">🏠<span id="tHome">Кошелёк</span></button>
+  <button class="nav-btn" id="navMn" onclick="showScreen('mn')">🖥<span>MN</span></button>
+  <button class="nav-btn" id="navStake" onclick="showScreen('stake')">🥩<span>Stake</span></button>
+  <button class="nav-btn" id="navSettings" onclick="showScreen('settings')">🔑<span id="tSettings">Настройки</span></button>
+</div>
 
-initPin();
-applyLang();
-renderWalletHeader();
-refreshAll();
-setInterval(refreshAll, 5000);
-</script>
+<div id="screen-home" class="screen active">
+  <div class="card">
+    <button class="btn-main" style="margin-top:0;" onclick="showScreen('mine')">⚒ <span id="tMineBtn">Майнинг</span></button>
+    <input type="text" id="toAddr" placeholder="M...">
+    <input type="number" id="sendAmount" placeholder="0.00" step="0.01">
+    <button class="btn-main" onclick="sendCoins(false)" id="tSendBtn">Отправить</button>
+    <div class="sub-stat" id="netStat" style="margin-top:8px;">Сеть: подключение...</div>
+  </div>
+
+  <div class="card">
+    <div style="font-weight:bold;font-size:14px;color:#58a6ff;" id="tTxHistory">История транзакций</div>
+    <div id="txList"><div class="sub-stat">Загрузка...</div></div>
+  </div>
+</div>
+
+<div id="screen-mine" class="screen">
+  <div class="card">
+    <h3 style="margin:0 0 8px 0;color:#58a6ff;">Добыча MegaByteCoin (MBC)</h3>
+    <div class="sub-stat">Режим добычи:</div>
+    <select id="mineMode" onchange="switchMineMode()">
+      <option value="solo">Соло-майнинг (напрямую в сеть MBC)</option>
+      <option value="pool">Подключение к пулу (скоро / заглушка)</option>
+    </select>
+
+    <div id="soloBlock">
+      <div class="sub-stat" style="margin-top:8px;">Нагрузка на процессор:</div>
+      <select id="batchSize">
+        <option value="50">Экономный (50 хешей/цикл)</option>
+        <option value="200" selected>Оптимально (200 хешей/цикл)</option>
+        <option value="600">Максимум (600 хешей/цикл)</option>
+      </select>
+      <div class="sub-stat" id="minerStat" style="margin-top:10px;color:#e6edf3;">Статус: остановлен | Скорость: 0 H/s</div>
+      <button class="btn-green" id="mineBtn" onclick="toggleMining()">Начать соло-майнинг</button>
+    </div>
+
+    <div id="poolBlock" style="display:none;margin-top:12px;padding:12px;background:#0d1117;border-radius:10px;border:1px solid #30363d;">
+      <div style="font-weight:bold;color:#e3b341;">Пулы совместной добычи (В разработке)</div>
+      <div class="sub-stat">Здесь появится список публичных пулов для объединения мощности нескольких телефонов и деления награды за блоки.</div>
+    </div>
+
+    <button class="btn-dark" onclick="showScreen('home')">← Назад в кошелёк</button>
+  </div>
+</div>
+
+<div id="screen-mn" class="screen">
+  <div class="card">
+    <h3 style="margin:0 0 6px 0;color:#58a6ff;">Мастернода (1 000 MBC)</h3>
+    <div class="sub-stat">Создайте отдельный адрес (например, <b>MN-1</b>), отправьте на него 1 000 MBC и дождитесь <b>7 подтверждений</b> блока.</div>
+
+    <div class="lock-box">
+      <div>
+        <div style="font-weight:bold;" id="mnStateTitle">Статус: Не запущена</div>
+        <div class="sub-stat" id="mnConfText">Требуется 1 000 MBC на текущем адресе</div>
+      </div>
+      <button class="lock-icon" id="mnLockBtn" onclick="toggleMasternodeLock()">🔓</button>
+    </div>
+
+    <button class="btn-main" id="mnStartBtn" onclick="startMN()">Запустить Мастерноду (1000 MBC)</button>
+    <button class="btn-dark" onclick="showScreen('home')">← Назад в кошелёк</button>
+  </div>
+</div>
+
+<div id="screen-stake" class="screen">
+  <div class="card">
+    <h3 style="margin:0 0 6px 0;color:#58a6ff;">UTXO Стейкинг (доли по 50 MBC)</h3>
+    <div class="sub-stat">Отправьте монеты на свой адрес для стейкинга: сумма разобьётся на доли по <b>50 MBC</b>. После созревания появится зелёная галочка ✅ без заморозки средств.</div>
+
+    <input type="text" id="stakeToAddr" placeholder="Адрес стейкинга (M...)">
+    <input type="number" id="stakeAmount" placeholder="Сумма (например, 1000)" step="50">
+    <button class="btn-green" onclick="sendCoins(true)">Отправить в стейкинг (разбить по 50 MBC)</button>
+
+    <div style="margin-top:12px;font-weight:bold;font-size:13px;" id="stakeSummary">Доли на текущем адресе:</div>
+    <div id="stakeSplitsList"></div>
+
+    <button class="btn-dark" onclick="showScreen('home')">← Назад в кошелёк</button>
+  </div>
+</div>
+
+<div id="screen-settings" class="screen">
+  <div class="card">
+    <h3 style="margin:0 0 8px 0;color:#58a6ff;">Адреса кошелька</h3>
+    <select id="walletSelect" onchange="switchWallet(this.value)"></select>
+
+    <input type="text" id="renameInput" placeholder="Имя текущего адреса (например, MN-1 или Стейкинг)">
+    <button class="btn-dark" onclick="renameCurrentWallet()">Сохранить имя адреса</button>
+
+    <button class="btn-green" onclick="createNewAddress()">+ Создать новый адрес в кошельке</button>
+    <button class="btn-dark" onclick="importAddressPrompt()">Импортировать адрес (или Премайн 5000 MBC)</button>
+  </div>
+
+  <div class="card">
+    <h3 style="margin:0 0 8px 0;color:#58a6ff;">Защита PIN-кодом</h3>
+    <div class="sub-stat" id="pinStatusText">По умолчанию PIN-код выключен</div>
+    <input type="password" id="newPinInput" maxlength="4" inputmode="numeric" placeholder="Новый 4-значный PIN">
+    <button class="btn-main" onclick="savePin()">Установить PIN-код</button>
+    <button class="btn-red" onclick="disablePin()">Отключить PIN-код</button>
+  </div>
+</div>
+
+<script src="app.js"></script>
 </body>
 </html>

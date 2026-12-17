@@ -1,0 +1,53 @@
+name: Build MBC Android APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Initialize Capacitor and Android project
+        run: |
+          npm init -y
+          npm install @capacitor/core @capacitor/cli @capacitor/android
+          npx cap init "MBC Wallet" "com.megabytecoin.mbc" --web-dir www
+          python3 -c 'import json; d=json.load(open("capacitor.config.json")); d["plugins"]={"CapacitorHttp":{"enabled":True}}; json.dump(d,open("capacitor.config.json","w"))'
+          npx cap add android
+
+      - name: Allow HTTP/HTTPS cleartext traffic
+        run: |
+          sed -i 's/<application/<application android:usesCleartextTraffic="true"/g' android/app/src/main/AndroidManifest.xml
+
+      - name: Sync web assets to Android
+        run: |
+          npx cap sync android
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload MBC-Wallet.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: MBC-Wallet-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk

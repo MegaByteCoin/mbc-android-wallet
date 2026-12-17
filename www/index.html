@@ -1,0 +1,63 @@
+async function mineLoop() {
+  while (mining) {
+    try {
+      const minerAddr = wallets[activeIndex].addr;
+      const res = await fetch(API + "/mining/work");
+      const work = await res.json();
+      let nonce = Math.floor(Math.random() * 1000000);
+      const batch = parseInt(document.getElementById("batchSize").value);
+      let found = false;
+
+      while (mining && !found) {
+        for (let i = 0; i < batch; i++) {
+          const h = await sha256("" + work.index + work.prev_hash + minerAddr + nonce);
+          hashes++;
+          if (h.startsWith(work.difficulty_prefix)) {
+            await fetch(API + "/mining/submit", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ miner: minerAddr, nonce: nonce })
+            });
+            found = true;
+            refreshAll();
+            break;
+          }
+          nonce++;
+        }
+        await new Promise(r => setTimeout(r, 10));
+      }
+    } catch (e) {
+      await new Promise(r => setTimeout(r, 2000));
+    }
+  }
+}
+
+function toggleMining() {
+  mining = !mining;
+  const btn = document.getElementById("mineBtn");
+  if (mining) {
+    btn.innerText = "Остановить соло-майнинг";
+    btn.className = "btn-red";
+    mineLoop();
+  } else {
+    btn.innerText = "Начать соло-майнинг";
+    btn.className = "btn-green";
+    document.getElementById("minerStat").innerText = "Статус: остановлен | Скорость: 0 H/s";
+  }
+}
+
+setInterval(() => {
+  if (mining) {
+    document.getElementById("minerStat").innerText = "Статус: майнит... | Скорость: " + hashes + " H/s";
+    hashes = 0;
+  }
+}, 1000);
+
+initPin();
+applyLang();
+renderWalletHeader();
+refreshAll();
+setInterval(refreshAll, 5000);
+</script>
+</body>
+</html>
